@@ -1,3 +1,4 @@
+using GlobalEnums;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using Modding;
@@ -30,6 +31,10 @@ namespace AbsRadClimbPractice {
         private bool overrideHazardRespawn = false; // forces the next hazard respawn to use the practice spawn instead of the arena's checkpoint
         private bool refreshHealthHud = false; // set when a hazard-triggered reset needs the mask HUD redrawn after respawn
         private float manualResetPendingUntil = 0f; // short grace window after a keybind reset during which hazard damage is still treated as reset-worthy
+
+        // HeroController.SetState(ActorStates) is private; needed to force the hero out of a "knockback storage" stuck state
+        private static readonly MethodInfo heroSetStateMethod = typeof(HeroController).GetMethod(
+            "SetState", BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(ActorStates) }, null);
 
         private void OnEnable() {
             On.PlayMakerFSM.OnEnable += OnFsmEnable;
@@ -322,10 +327,18 @@ namespace AbsRadClimbPractice {
             HC.CancelHeroJump();
             HC.cState.doubleJumping = false;
             HC.GetComponent<Rigidbody2D>().velocity = Vector2.zero;
+            HC.wallLocked = false; // otherwise the wall-jump kick keeps reapplying velocity every FixedUpdate
             HC.cState.recoiling = true;
             HC.cState.recoilingLeft = false;
             HC.cState.recoilingRight = false;
             HC.cState.recoilFrozen = false;
+            HC.cState.invulnerable = false;
+            HC.AffectedByGravity(true);
+            HC.SetDamageMode(DamageMode.FULL_DAMAGE);
+            // Recover from "knockback storage": a second hit's iframe timer can clear cState.recoiling after the
+            // first timer already ran out, leaving hero_state stuck at no_input with gravity/control disabled
+            if (HC.hero_state == ActorStates.no_input)
+                heroSetStateMethod.Invoke(HC, new object[] { ActorStates.airborne });
             HC.enterWithoutInput = true;
             HC.IgnoreInput();
             SetNormalHazardRespawn();
