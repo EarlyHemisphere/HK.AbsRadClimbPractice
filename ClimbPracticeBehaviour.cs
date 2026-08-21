@@ -1,15 +1,14 @@
-using System.Collections;
-using System.Linq;
-using System.Reflection;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using Modding;
 using SFCore.Utils;
+using System.Collections;
+using System.Linq;
+using System.Reflection;
 using UnityEngine;
 
 namespace AbsRadClimbPractice {
     public class ClimbPracticeBehaviour: MonoBehaviour {
-        private AbsRadClimbPractice mod;
         private GameObject knight;
         private GameObject absRad;
         private HealthManager absRadHealth;
@@ -31,8 +30,6 @@ namespace AbsRadClimbPractice {
         private bool overrideHazardRespawn = false; // forces the next hazard respawn to use the practice spawn instead of the arena's checkpoint
         private bool refreshHealthHud = false; // set when a hazard-triggered reset needs the mask HUD redrawn after respawn
         private float manualResetPendingUntil = 0f; // short grace window after a keybind reset during which hazard damage is still treated as reset-worthy
-
-        public void Initialize(AbsRadClimbPractice mod) => this.mod = mod;
 
         private void OnEnable() {
             On.PlayMakerFSM.OnEnable += OnFsmEnable;

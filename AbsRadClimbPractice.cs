@@ -1,15 +1,15 @@
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
+using InControl;
 using Modding;
+using Modding.Converters;
+using Newtonsoft.Json;
+using Satchel;
+using Satchel.BetterMenus;
 using SFCore.Utils;
 using System.Collections.Generic;
 using UnityEngine;
 
-using Satchel.BetterMenus;
-using InControl;
-using Newtonsoft.Json;
-using Modding.Converters;
-using Satchel;
 
 namespace AbsRadClimbPractice {
     public enum TeleportPosition {
@@ -106,7 +106,6 @@ namespace AbsRadClimbPractice {
             if (behaviour == null)
                 behaviour = GameManager.instance.gameObject.AddComponent<ClimbPracticeBehaviour>();
 
-            behaviour.Initialize(this);
             behaviour.enabled = globalSettings.enabled;
 
             Log("Initialized");
