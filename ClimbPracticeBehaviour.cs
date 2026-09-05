@@ -150,7 +150,7 @@ namespace AbsRadClimbPractice {
                         manualResetPendingUntil = Time.time + 3f;
                         StartResetClimb(true);
                     } else {
-                        StartResetClimb();
+                        StartResetClimb(successfulClimb: true);
                     }
                 }
             }
@@ -299,17 +299,17 @@ namespace AbsRadClimbPractice {
                 PlayerData.instance.SetHazardRespawn(hazard.transform.position, true);
         }
 
-        private void StartResetClimb(bool initiatedByKeybind = false) {
+        private void StartResetClimb(bool initiatedByKeybind = false, bool successfulClimb = false) {
             if (resetClimbInProgress)
                 return;
 
             resetClimbInProgress = true;
-            StartCoroutine(ResetClimb(initiatedByKeybind));
+            StartCoroutine(ResetClimb(initiatedByKeybind, successfulClimb));
         }
 
         public void SetFirstClimbStarted() => firstClimbStarted = true;
 
-        public IEnumerator ResetClimb(bool initiatedByKeybind = false) {
+        public IEnumerator ResetClimb(bool initiatedByKeybind = false, bool successfulClimb = false) {
             if (!resetClimbInProgress)
                 resetClimbInProgress = true;
 
@@ -380,6 +380,9 @@ namespace AbsRadClimbPractice {
             HC.CancelHeroJump();
             HC.cState.doubleJumping = false;
             HC.GetComponent<Rigidbody2D>().velocity = Vector2.zero;
+
+            if (successfulClimb)
+                PlayClimbSuccessEffect(knight);
 
             if (abyssPit != null) {
                 iTween.Stop(abyssPit);
@@ -492,6 +495,76 @@ namespace AbsRadClimbPractice {
             HC.AcceptInput();
 
             yield break;
+        }
+
+        // Green particle burst confirming the climb threshold was crossed without taking a hit;
+        // parented to the knight and held long enough for the camera to catch up after the reset teleport
+        private void PlayClimbSuccessEffect(GameObject followTarget) {
+            GameObject effectObj = new GameObject("ClimbSuccessEffect");
+            effectObj.layer = followTarget.layer;
+            effectObj.transform.SetParent(followTarget.transform, false);
+            effectObj.transform.localPosition = Vector3.zero;
+
+            ParticleSystem ps = effectObj.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            const float lifetime = 2.5f;
+            main.duration = 1f;
+            main.loop = false;
+            main.startLifetime = lifetime;
+            main.startSpeed = 3f;
+            main.startSize = 0.3f;
+            main.startColor = Color.green;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+            var emission = ps.emission;
+            emission.rateOverTime = 0f;
+            emission.SetBursts(new[] {
+                new ParticleSystem.Burst(0f, 20),
+                new ParticleSystem.Burst(0.3f, 20),
+                new ParticleSystem.Burst(0.6f, 20),
+            });
+
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Circle;
+            shape.radius = 0.5f;
+
+            var colorOverLifetime = ps.colorOverLifetime;
+            colorOverLifetime.enabled = true;
+            Gradient fadeGradient = new Gradient();
+            fadeGradient.SetKeys(
+                new[] { new GradientColorKey(Color.green, 0f), new GradientColorKey(Color.green, 1f) },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.4f), new GradientAlphaKey(0f, 1f) }
+            );
+            colorOverLifetime.color = fadeGradient;
+
+            ParticleSystemRenderer renderer = ps.GetComponent<ParticleSystemRenderer>();
+            renderer.material = new Material(Shader.Find("Sprites/Default"));
+            renderer.material.mainTexture = GetSoftCircleTexture();
+            renderer.sortingOrder = 1000;
+
+            ps.Play();
+            UnityEngine.Object.Destroy(effectObj, main.duration + lifetime + 0.5f);
+        }
+
+        private static Texture2D softCircleTexture;
+
+        private static Texture2D GetSoftCircleTexture() {
+            if (softCircleTexture != null)
+                return softCircleTexture;
+
+            const int size = 64;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.ARGB32, false);
+            Vector2 center = new Vector2(size / 2f, size / 2f);
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    float dist = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), center);
+                    float alpha = Mathf.Clamp01(1f - dist / center.x);
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha * alpha));
+                }
+            }
+            tex.Apply();
+            softCircleTexture = tex;
+            return tex;
         }
 
         private void ReleaseAbsRad() {
