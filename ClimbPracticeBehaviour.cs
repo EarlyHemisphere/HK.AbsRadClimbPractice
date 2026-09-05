@@ -138,23 +138,6 @@ namespace AbsRadClimbPractice {
         }
 
         public void Update() {
-            if (firstClimbStarted) {
-                bool resetKeyPressed = AbsRadClimbPractice.globalSettings.keyBinds.ResetClimbKey.WasPressed ||
-                    AbsRadClimbPractice.globalSettings.keyBinds.ResetClimbBtn.WasPressed;
-                if (knight == null)
-                    knight = GameObject.Find("Knight");
-                if (knight != null && !resetClimbInProgress && (knight.transform.position.y >= 152 ||
-                    resetKeyPressed)) {
-                    if (resetKeyPressed) {
-                        // Keeps hazard damage taken right after the keybind press attributed to this manual reset
-                        manualResetPendingUntil = Time.time + 3f;
-                        StartResetClimb(true);
-                    } else {
-                        StartResetClimb(successfulClimb: true);
-                    }
-                }
-            }
-            
             if (climbReset) {
                 if (absRad == null)
                     absRad = GameObject.Find("Absolute Radiance");
@@ -172,6 +155,25 @@ namespace AbsRadClimbPractice {
         }
 
         private void LateUpdate() {
+            // Checked after Update so any same-frame hit (applied by FSMs during Update) is registered
+            // before we decide the climb was successful, avoiding a false "success" particle burst
+            if (firstClimbStarted) {
+                bool resetKeyPressed = AbsRadClimbPractice.globalSettings.keyBinds.ResetClimbKey.WasPressed ||
+                    AbsRadClimbPractice.globalSettings.keyBinds.ResetClimbBtn.WasPressed;
+                if (knight == null)
+                    knight = GameObject.Find("Knight");
+                if (knight != null && !resetClimbInProgress && (knight.transform.position.y >= 152 ||
+                    resetKeyPressed)) {
+                    if (resetKeyPressed) {
+                        // Keeps hazard damage taken right after the keybind press attributed to this manual reset
+                        manualResetPendingUntil = Time.time + 3f;
+                        StartResetClimb(true);
+                    } else {
+                        StartResetClimb(successfulClimb: true);
+                    }
+                }
+            }
+
             if (!absRadStationary || absRad == null)
                 return;
 
