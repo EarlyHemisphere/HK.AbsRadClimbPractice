@@ -92,6 +92,20 @@ namespace AbsRadClimbPractice {
                         maxValue: 100,
                         wholeNumbers: true
                     ),
+                    new HorizontalOption(
+                        name: "Platform Teleport Target",
+                        description: "Climb platform, counted from the bottom",
+                        values: ClimbPracticeBehaviour.ClimbPlatformLabels,
+                        applySetting: index => {
+                            globalSettings.teleportPlatform = index;
+                        },
+                        loadSetting: () => Mathf.Clamp(globalSettings.teleportPlatform, 0, ClimbPracticeBehaviour.ClimbPlatformNames.Length - 1)
+                    ),
+                    Blueprints.KeyAndButtonBind(
+                        name: "Platform Teleport Keybind",
+                        keyBindAction: globalSettings.keyBinds.TeleportPlatformKey,
+                        buttonBindAction: globalSettings.keyBinds.TeleportPlatformBtn
+                    ),
                 }
             );
 
@@ -126,15 +140,20 @@ namespace AbsRadClimbPractice {
         public int radianceHealth = 1;
         public int soul = 3;
         public TeleportPosition teleportPosition = TeleportPosition.TopMid;
+        public int teleportPlatform = 0;
     }
 
     public class KeyBinds : PlayerActionSet {
         public PlayerAction ResetClimbKey;
         public PlayerAction ResetClimbBtn;
+        public PlayerAction TeleportPlatformKey;
+        public PlayerAction TeleportPlatformBtn;
 
         public KeyBinds() {
             ResetClimbKey = CreatePlayerAction("ResetClimbKey");
             ResetClimbBtn = CreatePlayerAction("ResetClimbBtn");
+            TeleportPlatformKey = CreatePlayerAction("TeleportPlatformKey");
+            TeleportPlatformBtn = CreatePlayerAction("TeleportPlatformBtn");
         }
     }
 }

@@ -35,6 +35,35 @@ namespace AbsRadClimbPractice {
         // HeroController.SetState(ActorStates) is private; needed to force the hero out of a "knockback storage" stuck state
         private static readonly MethodInfo heroSetStateMethod = typeof(HeroController).GetMethod(
             "SetState", BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(ActorStates) }, null);
+        // HeroController.ResetMotion() and ResetAttacks() are private; the game's own HazardRespawn calls them to stop all hero movement and attacks
+        private static readonly MethodInfo heroResetMotionMethod = typeof(HeroController).GetMethod(
+            "ResetMotion", BindingFlags.NonPublic | BindingFlags.Instance, null, System.Type.EmptyTypes, null);
+        private static readonly MethodInfo heroResetAttacksMethod = typeof(HeroController).GetMethod(
+            "ResetAttacks", BindingFlags.NonPublic | BindingFlags.Instance, null, System.Type.EmptyTypes, null);
+
+        // Climb platforms under "Boss Control/Plat Sets/Ascend Set", ordered bottom to top (top surface y in comments).
+        // The two highest plats, Small (10) and Small (11) at y 151.8, sit on the 152 climb-success line and are left out.
+        internal static readonly string[] ClimbPlatformNames = {
+            "Radiant Plat Wide (2)",   //  1   50.4
+            "Radiant Plat Small (4)",  //  2   56.8
+            "Radiant Plat Thick (3)",  //  3   62.7
+            "Radiant Plat Small (5)",  //  4   69.4
+            "Radiant Plat Wide (3)",   //  5   75.8
+            "Radiant Plat Thick (4)",  //  6   83.3
+            "Radiant Plat Small (6)",  //  7   87.8
+            "Radiant Plat Wide (4)",   //  8   93.6
+            "Radiant Plat Small (9)",  //  9  100.0
+            "Radiant Plat Thick (6)",  // 10  106.0
+            "Radiant Plat Small (8)",  // 11  112.6
+            "Radiant Plat Wide (6)",   // 12  119.1
+            "Radiant Plat Thick (5)",  // 13  127.0
+            "Radiant Plat Small (7)",  // 14  132.0
+            "Radiant Plat Wide (5)",   // 15  137.8
+            "Radiant Plat Small (12)", // 16  145.1
+        };
+        internal static readonly string[] ClimbPlatformLabels = ClimbPlatformNames
+            .Select((name, i) => $"{i + 1} ({name.Split(' ')[2]})")
+            .ToArray();
 
         private void OnEnable() {
             On.PlayMakerFSM.OnEnable += OnFsmEnable;
@@ -157,6 +186,10 @@ namespace AbsRadClimbPractice {
         private void LateUpdate() {
             // Checked after Update so any same-frame hit (applied by FSMs during Update) is registered
             // before we decide the climb was successful, avoiding a false "success" particle burst
+            bool teleportKeyPressed = AbsRadClimbPractice.globalSettings.keyBinds.TeleportPlatformKey.WasPressed ||
+                AbsRadClimbPractice.globalSettings.keyBinds.TeleportPlatformBtn.WasPressed;
+            bool resetStarted = false;
+
             if (firstClimbStarted) {
                 bool resetKeyPressed = AbsRadClimbPractice.globalSettings.keyBinds.ResetClimbKey.WasPressed ||
                     AbsRadClimbPractice.globalSettings.keyBinds.ResetClimbBtn.WasPressed;
@@ -164,6 +197,7 @@ namespace AbsRadClimbPractice {
                     knight = GameObject.Find("Knight");
                 if (knight != null && !resetClimbInProgress && (knight.transform.position.y >= 152 ||
                     resetKeyPressed)) {
+                    resetStarted = true;
                     if (resetKeyPressed) {
                         // Keeps hazard damage taken right after the keybind press attributed to this manual reset
                         manualResetPendingUntil = Time.time + 3f;
@@ -174,12 +208,93 @@ namespace AbsRadClimbPractice {
                 }
             }
 
+            // A climb reset this frame wins over a teleport pressed on the same frame
+            if (teleportKeyPressed && !resetStarted && !resetClimbInProgress)
+                TeleportToClimbPlatform();
+
             if (!absRadStationary || absRad == null)
                 return;
 
             absRad.transform.position = stationaryPosition;
             absRadBody.velocity = Vector2.zero;
             absRadBody.angularVelocity = 0f;
+        }
+
+        // Puts the knight standing on the center of the selected climb platform with full masks and a full Baldur Shell.
+        // Does nothing unless that platform is currently solid, which is only the case from the climb phase onward
+        // (Plat Setup makes the ascend plats appear; nothing hides them again except this mod's climb reset).
+        private void TeleportToClimbPlatform() {
+            HeroController HC = HeroController.instance;
+            if (HC == null || GameManager.instance.isPaused || HC.cState.dead || HC.cState.hazardDeath || HC.cState.hazardRespawning || HC.cState.transitioning)
+                return;
+
+            GameObject ascendSet = GameObject.Find("Ascend Set");
+            if (ascendSet == null)
+                return;
+
+            int index = Mathf.Clamp(AbsRadClimbPractice.globalSettings.teleportPlatform, 0, ClimbPlatformNames.Length - 1);
+            Transform colliders = ascendSet.transform.Find(ClimbPlatformNames[index])?.Find("Colliders");
+            // The radiant_plat FSM only activates "Colliders" once the plat has fully appeared
+            if (colliders == null || !colliders.gameObject.activeInHierarchy)
+                return;
+
+            Collider2D[] platColliders = colliders.GetComponents<Collider2D>().Where(c => c.enabled && !c.isTrigger).ToArray();
+            if (platColliders.Length == 0)
+                return;
+
+            UnityEngine.Bounds bounds = platColliders[0].bounds;
+            foreach (Collider2D c in platColliders)
+                bounds.Encapsulate(c.bounds);
+            float x = bounds.center.x;
+            float top = bounds.max.y;
+            // Use the actual surface under the center in case the collider shape isn't flat-topped
+            foreach (RaycastHit2D hit in Physics2D.RaycastAll(new Vector2(x, bounds.max.y + 0.5f), Vector2.down, bounds.size.y + 1f)) {
+                if (platColliders.Contains(hit.collider)) {
+                    top = hit.point.y;
+                    break;
+                }
+            }
+
+            // Same feet-on-surface formula as HeroController.FindGroundPoint
+            Collider2D heroCollider = HC.GetComponent<Collider2D>();
+            float y = top + heroCollider.bounds.extents.y - heroCollider.offset.y + 0.01f;
+
+            // Stop whatever the knight was doing (jump, dash, wall slide, attack) so nothing carries over the teleport
+            if (HC.cState.superDashing)
+                HC.CancelSuperDash();
+            heroResetMotionMethod.Invoke(HC, null);
+            heroResetAttacksMethod.Invoke(HC, null);
+            HC.ResetHardLandingTimer();
+            HC.ResetAirMoves();
+
+            HC.transform.position = new Vector3(x, y, HC.transform.position.z);
+            HC.GetComponent<Rigidbody2D>().velocity = Vector2.zero;
+
+            // Falling into the abyss from here should bring the knight back to this platform
+            PlayerData.instance.SetHazardRespawn(new Vector3(x, y, 0f), HC.cState.facingRight);
+            LowerAbyssPit(top);
+
+            // Full masks; PlayerData.MaxHealth also sets blockerHits to 4 (full Baldur Shell)
+            HC.MaxHealth();
+            PlayerData.instance.SetInt("blockerHits", 4);
+            // Redraws the shell (and its HUD icon) in case it was cracked or broken
+            GameObject.Find("Blocker Shield")?.LocateMyFSM("Control")?.SendEvent("HERO REVIVED");
+
+            GameCameras.instance?.cameraController?.PositionToHero(false);
+        }
+
+        // After a teleport downward, the abyss may already have risen past the target platform.
+        // The game parks it about 2 units below the platform you're on, so keep it at least 3 below.
+        private void LowerAbyssPit(float platformTop) {
+            GameObject abyssPit = GameObject.Find("Abyss Pit");
+            if (abyssPit == null)
+                return;
+
+            float maxY = platformTop - 3f;
+            if (abyssPit.transform.position.y > maxY) {
+                iTween.Stop(abyssPit);
+                abyssPit.transform.SetPositionY(maxY);
+            }
         }
 
         private void OnFsmEnable(On.PlayMakerFSM.orig_OnEnable orig, PlayMakerFSM self) {
